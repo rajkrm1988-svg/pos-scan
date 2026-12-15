@@ -13,6 +13,7 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/html5-qrcode"></script>
   <script>
+    // Fallback inline manifest if external manifest isn't loaded yet
     (function () {
       if (document.querySelector('link[rel="manifest"]')) return;
       const manifest = {
@@ -25,8 +26,18 @@
         background_color: "#000000",
         theme_color: "#ffffff",
         icons: [
-          { src: "./icon_192.png", sizes: "192x192", type: "image/png", purpose: "any maskable" },
-          { src: "./icon_512.png", sizes: "512x512", type: "image/png", purpose: "any maskable" }
+          {
+            src: "./icon_192.png",
+            sizes: "192x192",
+            type: "image/png",
+            purpose: "any maskable"
+          },
+          {
+            src: "./icon_512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "any maskable"
+          }
         ]
       };
       const link = document.createElement("link");
@@ -192,6 +203,7 @@
 
   </div>
 
+  <!-- App Logic (Firebase RTDB + Today's Sale + Camera Barcode Scanner) -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
     import { getDatabase, ref, push, remove, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
@@ -461,6 +473,7 @@
     window.deleteScannedItem = deleteScannedItem;
   </script>
 
+  <!-- Inline Service Worker Registration -->
   <script>
     if ('serviceWorker' in navigator && location.protocol === 'https:') {
       const swCode = `
