@@ -12,40 +12,6 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/html5-qrcode"></script>
-  <script>
-    // Fallback inline manifest if external manifest isn't loaded yet
-    (function () {
-      if (document.querySelector('link[rel="manifest"]')) return;
-      const manifest = {
-        name: "Nowtab Scan",
-        short_name: "Nowtab Scan",
-        start_url: "./",
-        scope: "./",
-        display: "standalone",
-        orientation: "portrait-primary",
-        background_color: "#000000",
-        theme_color: "#ffffff",
-        icons: [
-          {
-            src: "./icon_192.png",
-            sizes: "192x192",
-            type: "image/png",
-            purpose: "any maskable"
-          },
-          {
-            src: "./icon_512.png",
-            sizes: "512x512",
-            type: "image/png",
-            purpose: "any maskable"
-          }
-        ]
-      };
-      const link = document.createElement("link");
-      link.rel = "manifest";
-      link.href = "data:application/manifest+json;charset=utf-8," + encodeURIComponent(JSON.stringify(manifest));
-      document.head.appendChild(link);
-    })();
-  </script>
   <style>
     body {
       font-family: 'Inter', sans-serif;
@@ -56,6 +22,18 @@
       -webkit-tap-highlight-color: transparent;
     }
     .font-brand { font-family: 'Plus Jakarta Sans', sans-serif; }
+    /* Hide html5-qrcode internal blinking box/borders */
+    #reader__scan_region img,
+    #reader__dashboard,
+    #reader canvas {
+      display: none !important;
+    }
+    #reader video {
+      width: 100% !important;
+      height: 230px !important;
+      object-fit: cover !important;
+      border-radius: 1rem;
+    }
   </style>
 </head>
 <body class="min-h-[100dvh] bg-black text-white p-4 flex flex-col justify-center">
@@ -97,7 +75,7 @@
           </div>
           <div>
             <h2 class="font-brand font-bold text-base text-white">Scan Barcode</h2>
-            <p class="text-xs text-neutral-400">Camera scan or enter code</p>
+            <p class="text-xs text-neutral-400">Point camera at barcode</p>
           </div>
         </div>
         <button type="button" id="cam-btn" onclick="toggleCamera()" class="bg-white hover:bg-neutral-200 text-black font-bold text-xs px-3.5 py-2.5 rounded-xl flex items-center gap-1.5 cursor-pointer">
@@ -105,8 +83,17 @@
         </button>
       </div>
 
-      <!-- Camera Scanner Box -->
-      <div id="reader" class="hidden rounded-2xl overflow-hidden border border-neutral-700 bg-black"></div>
+      <!-- Smooth Non-Blinking Camera Viewport -->
+      <div id="camera-wrap" class="hidden relative rounded-2xl overflow-hidden border border-neutral-700 bg-black">
+        <video id="native-video" class="hidden w-full h-[230px] object-cover" autoplay playsinline muted></video>
+        <div id="reader" class="w-full"></div>
+        <!-- Static clean guide frame (never blinks) -->
+        <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div class="w-[82%] h-24 border-2 border-white/80 rounded-xl relative">
+            <div class="absolute inset-x-3 top-1/2 h-[1.5px] bg-white/70"></div>
+          </div>
+        </div>
+      </div>
 
       <!-- Manual Barcode Input -->
       <div class="flex gap-2">
@@ -124,7 +111,6 @@
 
   </div>
 
-  <!-- App Logic (Firebase RTDB + Today's Sale + Camera Barcode Scanner) -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
     import { getDatabase, ref, push, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
@@ -153,6 +139,16 @@
 
     let products = [];
 
+    function beepSuccess() {
+      try {
+        const ctx = new AudioContext();
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.frequency.value = 920; g.gain.value = 0.08;
+        o.connect(g); g.connect(ctx.destination);
+        o.start(); o.stop(ctx.currentTime + 0.09);
+      } catch {}
+    }
+
     onValue(productsRef, snap => {
       $('rtdb-status').textContent = 'LIVE';
       const val = snap.val() || {};
@@ -175,6 +171,7 @@
       const code = String(rawCode ?? $('barcode-input').value).trim();
       if (!code) return;
       $('barcode-input').value = '';
+      beepSuccess();
 
       const match = products.find(p => String(p.barcode || '').trim().toLowerCase() === code.toLowerCase());
       try {
@@ -208,72 +205,101 @@
 
     let scanner = null;
     let scanning = false;
+    let nativeStream = null;
+    let nativeTimer = null;
     let lastCode = '';
     let lastTime = 0;
 
-    async function toggleCamera() {
-      const reader = $('reader');
-      if (scanning) {
+    function handleDecoded(code) {
+      const clean = String(code || '').trim();
+      if (!clean) return;
+      const now = Date.now();
+      if (clean === lastCode && now - lastTime < 1500) return;
+      lastCode = clean;
+      lastTime = now;
+      submitBarcode(clean);
+    }
+
+    async function stopCamera() {
+      scanning = false;
+      $('cam-label').textContent = 'Scan';
+      $('camera-wrap').classList.add('hidden');
+      if (nativeTimer) { clearInterval(nativeTimer); nativeTimer = null; }
+      if (nativeStream) {
+        nativeStream.getTracks().forEach(t => t.stop());
+        nativeStream = null;
+      }
+      $('native-video').classList.add('hidden');
+      if (scanner) {
         try { await scanner.stop(); await scanner.clear(); } catch {}
-        scanning = false;
-        reader.classList.add('hidden');
-        $('cam-label').textContent = 'Scan';
+      }
+    }
+
+    async function toggleCamera() {
+      if (scanning) {
+        await stopCamera();
         return;
       }
+
+      const wrap = $('camera-wrap');
+      const video = $('native-video');
+      wrap.classList.remove('hidden');
+
+      // 1) Fast hardware BarcodeDetector (zero blink on Android Chrome/PWA)
+      if ('BarcodeDetector' in window) {
+        try {
+          const detector = new window.BarcodeDetector({
+            formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code']
+          });
+          nativeStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+            audio: false
+          });
+          video.srcObject = nativeStream;
+          video.classList.remove('hidden');
+          await video.play();
+          scanning = true;
+          $('cam-label').textContent = 'Stop';
+
+          nativeTimer = setInterval(async () => {
+            if (!scanning || video.readyState < 2) return;
+            try {
+              const codes = await detector.detect(video);
+              if (codes && codes.length) handleDecoded(codes[0].rawValue);
+            } catch {}
+          }, 220);
+          return;
+        } catch {
+          await stopCamera();
+          wrap.classList.remove('hidden');
+        }
+      }
+
+      // 2) Fallback: html5-qrcode WITHOUT qrbox (prevents frame blinking)
       if (!window.Html5Qrcode) {
+        wrap.classList.add('hidden');
         $('scan-result').innerHTML = `<p class="text-white">Scanner library failed to load.</p>`;
         return;
       }
-      reader.classList.remove('hidden');
+
       scanner = scanner || new window.Html5Qrcode('reader');
       try {
         await scanner.start(
           { facingMode: 'environment' },
-          { fps: 10, qrbox: { width: 240, height: 130 } },
-          decoded => {
-            const now = Date.now();
-            if (decoded === lastCode && now - lastTime < 1400) return;
-            lastCode = decoded;
-            lastTime = now;
-            submitBarcode(decoded);
-          },
+          { fps: 6, disableFlip: false },
+          decoded => handleDecoded(decoded),
           () => {}
         );
         scanning = true;
         $('cam-label').textContent = 'Stop';
       } catch {
-        reader.classList.add('hidden');
+        await stopCamera();
         $('scan-result').innerHTML = `<p class="text-white">Camera permission denied or HTTPS needed.</p>`;
       }
     }
 
     window.toggleCamera = toggleCamera;
     window.submitBarcode = submitBarcode;
-  </script>
-
-  <!-- Inline Service Worker Registration -->
-  <script>
-    if ('serviceWorker' in navigator && location.protocol === 'https:') {
-      const swCode = `
-        const CACHE_NAME = 'nowtab-scan-bw-v1';
-        self.addEventListener('install', e => { self.skipWaiting(); });
-        self.addEventListener('activate', e => { e.waitUntil(self.clients.claim()); });
-        self.addEventListener('fetch', e => {
-          if (e.request.method !== 'GET') return;
-          e.respondWith(
-            caches.open(CACHE_NAME).then(cache =>
-              fetch(e.request).then(res => {
-                cache.put(e.request, res.clone()).catch(() => {});
-                return res;
-              }).catch(() => cache.match(e.request))
-            )
-          );
-        });
-      `;
-      const blob = new Blob([swCode], { type: 'application/javascript' });
-      const swUrl = URL.createObjectURL(blob);
-      navigator.serviceWorker.register(swUrl).catch(() => {});
-    }
   </script>
 </body>
 </html>
