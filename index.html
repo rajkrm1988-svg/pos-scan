@@ -310,6 +310,7 @@
       const code = String(rawCode ?? $('barcode-input').value).trim();
       if (!code) return;
       $('barcode-input').value = '';
+      if (scanning) await stopCamera();
       triggerScanFeedback();
 
       const match = products.find(p => String(p.barcode || '').trim().toLowerCase() === code.toLowerCase());
@@ -368,6 +369,7 @@
     let lastTime = 0;
 
     function handleDecoded(code) {
+      if (!scanning) return;
       const clean = String(code || '').trim();
       if (!clean) return;
       const now = Date.now();
@@ -462,7 +464,7 @@
   <script>
     if ('serviceWorker' in navigator && location.protocol === 'https:') {
       const swCode = `
-        const CACHE_NAME = 'nowtab-scan-bw-v3';
+        const CACHE_NAME = 'nowtab-scan-bw-v4';
         self.addEventListener('install', e => { self.skipWaiting(); });
         self.addEventListener('activate', e => { e.waitUntil(self.clients.claim()); });
         self.addEventListener('fetch', e => {
