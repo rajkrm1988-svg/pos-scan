@@ -12,6 +12,29 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/html5-qrcode"></script>
+  <script>
+    (function () {
+      if (document.querySelector('link[rel="manifest"]')) return;
+      const manifest = {
+        name: "Nowtab Scan",
+        short_name: "Nowtab Scan",
+        start_url: "./",
+        scope: "./",
+        display: "standalone",
+        orientation: "portrait-primary",
+        background_color: "#000000",
+        theme_color: "#ffffff",
+        icons: [
+          { src: "./icon_192.png", sizes: "192x192", type: "image/png", purpose: "any maskable" },
+          { src: "./icon_512.png", sizes: "512x512", type: "image/png", purpose: "any maskable" }
+        ]
+      };
+      const link = document.createElement("link");
+      link.rel = "manifest";
+      link.href = "data:application/manifest+json;charset=utf-8," + encodeURIComponent(JSON.stringify(manifest));
+      document.head.appendChild(link);
+    })();
+  </script>
   <style>
     body {
       font-family: 'Inter', sans-serif;
@@ -22,7 +45,7 @@
       -webkit-tap-highlight-color: transparent;
     }
     .font-brand { font-family: 'Plus Jakarta Sans', sans-serif; }
-    /* Hide html5-qrcode internal blinking box/borders */
+
     #reader__scan_region img,
     #reader__dashboard,
     #reader canvas {
@@ -30,9 +53,60 @@
     }
     #reader video {
       width: 100% !important;
-      height: 230px !important;
+      height: 240px !important;
       object-fit: cover !important;
-      border-radius: 1rem;
+      display: block;
+    }
+
+    .scan-frame {
+      position: relative;
+      width: 84%;
+      height: 112px;
+      border-radius: 16px;
+      background: rgba(0, 0, 0, 0.22);
+      box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.35);
+      transition: transform 0.18s ease, box-shadow 0.22s ease;
+    }
+    .corner {
+      position: absolute;
+      width: 22px;
+      height: 22px;
+      border-color: #ffffff;
+      transition: border-color 0.2s ease, filter 0.2s ease;
+    }
+    .corner.tl { top: 0; left: 0; border-top: 3px solid; border-left: 3px solid; border-top-left-radius: 12px; }
+    .corner.tr { top: 0; right: 0; border-top: 3px solid; border-right: 3px solid; border-top-right-radius: 12px; }
+    .corner.bl { bottom: 0; left: 0; border-bottom: 3px solid; border-left: 3px solid; border-bottom-left-radius: 12px; }
+    .corner.br { bottom: 0; right: 0; border-bottom: 3px solid; border-right: 3px solid; border-bottom-right-radius: 12px; }
+
+    .laser-line {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, #ffffff, transparent);
+      box-shadow: 0 0 10px #ffffff;
+      animation: laserSweep 2s ease-in-out infinite;
+    }
+    @keyframes laserSweep {
+      0%, 100% { top: 14%; opacity: 0.55; }
+      50% { top: 86%; opacity: 1; }
+    }
+
+    .scan-frame.scanned {
+      transform: scale(1.03);
+      background: rgba(16, 185, 129, 0.16);
+      box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.35), 0 0 28px rgba(52, 211, 153, 0.65);
+    }
+    .scan-frame.scanned .corner {
+      border-color: #34d399;
+      filter: drop-shadow(0 0 6px rgba(52, 211, 153, 0.9));
+    }
+    .scan-frame.scanned .laser-line {
+      background: linear-gradient(90deg, transparent, #34d399, transparent);
+      box-shadow: 0 0 14px #34d399;
+      animation: none;
+      top: 50%;
     }
   </style>
 </head>
@@ -67,7 +141,7 @@
     </div>
 
     <!-- CARD 2: SCAN BARCODE -->
-    <div class="bg-neutral-950 border border-neutral-800 rounded-3xl p-5 shadow-xl space-y-4">
+    <div id="scan-card" class="bg-neutral-950 border border-neutral-800 rounded-3xl p-5 shadow-xl space-y-4 transition-colors duration-200">
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-2.5">
           <div class="w-10 h-10 rounded-2xl bg-white/10 text-white flex items-center justify-center">
@@ -75,7 +149,7 @@
           </div>
           <div>
             <h2 class="font-brand font-bold text-base text-white">Scan Barcode</h2>
-            <p class="text-xs text-neutral-400">Point camera at barcode</p>
+            <p class="text-xs text-neutral-400">Align code inside corner frame</p>
           </div>
         </div>
         <button type="button" id="cam-btn" onclick="toggleCamera()" class="bg-white hover:bg-neutral-200 text-black font-bold text-xs px-3.5 py-2.5 rounded-xl flex items-center gap-1.5 cursor-pointer">
@@ -83,14 +157,21 @@
         </button>
       </div>
 
-      <!-- Smooth Non-Blinking Camera Viewport -->
-      <div id="camera-wrap" class="hidden relative rounded-2xl overflow-hidden border border-neutral-700 bg-black">
-        <video id="native-video" class="hidden w-full h-[230px] object-cover" autoplay playsinline muted></video>
+      <!-- Camera Viewport -->
+      <div id="camera-wrap" class="hidden relative rounded-2xl overflow-hidden border border-neutral-700 bg-black transition-colors duration-200">
+        <video id="native-video" class="hidden w-full h-[240px] object-cover" autoplay playsinline muted></video>
         <div id="reader" class="w-full"></div>
-        <!-- Static clean guide frame (never blinks) -->
+
         <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <div class="w-[82%] h-24 border-2 border-white/80 rounded-xl relative">
-            <div class="absolute inset-x-3 top-1/2 h-[1.5px] bg-white/70"></div>
+          <div id="scan-frame" class="scan-frame">
+            <span class="corner tl"></span>
+            <span class="corner tr"></span>
+            <span class="corner bl"></span>
+            <span class="corner br"></span>
+            <span class="laser-line"></span>
+            <span id="scan-badge" class="hidden absolute -top-3 left-1/2 -translate-x-1/2 bg-emerald-400 text-black text-[10px] font-extrabold px-2.5 py-0.5 rounded-full tracking-wider shadow">
+              SCANNED
+            </span>
           </div>
         </div>
       </div>
@@ -103,8 +184,8 @@
         </button>
       </div>
 
-      <!-- Last Scanned Result -->
-      <div id="scan-result" class="bg-black border border-neutral-800 rounded-2xl p-3.5 text-sm text-neutral-300">
+      <!-- Last Scanned Result + Delete Option -->
+      <div id="scan-result" class="bg-black border border-neutral-800 rounded-2xl p-3.5 text-sm text-neutral-300 transition-colors duration-200">
         Ready to scan barcode.
       </div>
     </div>
@@ -113,7 +194,7 @@
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-    import { getDatabase, ref, push, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+    import { getDatabase, ref, push, remove, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
     const FIREBASE_CONFIG = {
       apiKey: "AIzaSyD_95Ubw-bAUg84Qzd1rpqrBpDCjCPy9jk",
@@ -138,15 +219,58 @@
     const fmt = p => '₹' + ((Number(p) || 0) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
     let products = [];
+    let currentScanKey = null;
+    let audioCtx = null;
 
-    function beepSuccess() {
+    function unlockAudio() {
       try {
-        const ctx = new AudioContext();
-        const o = ctx.createOscillator(), g = ctx.createGain();
-        o.frequency.value = 920; g.gain.value = 0.08;
-        o.connect(g); g.connect(ctx.destination);
-        o.start(); o.stop(ctx.currentTime + 0.09);
+        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
       } catch {}
+    }
+    document.addEventListener('pointerdown', unlockAudio, { passive: true });
+
+    function playScanBeep() {
+      try {
+        unlockAudio();
+        if (!audioCtx) return;
+        const now = audioCtx.currentTime;
+        [1046.5, 1318.5].forEach((freq, idx) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + idx * 0.085);
+          gain.gain.setValueAtTime(0.001, now + idx * 0.085);
+          gain.gain.exponentialRampToValueAtTime(0.16, now + idx * 0.085 + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.085 + 0.08);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now + idx * 0.085);
+          osc.stop(now + idx * 0.085 + 0.085);
+        });
+      } catch {}
+    }
+
+    function triggerScanFeedback() {
+      playScanBeep();
+      try { navigator.vibrate?.(70); } catch {}
+
+      const frame = $('scan-frame');
+      const wrap = $('camera-wrap');
+      const badge = $('scan-badge');
+      const resBox = $('scan-result');
+
+      frame?.classList.add('scanned');
+      badge?.classList.remove('hidden');
+      wrap?.classList.replace('border-neutral-700', 'border-emerald-400');
+      resBox?.classList.replace('border-neutral-800', 'border-emerald-400');
+
+      setTimeout(() => {
+        frame?.classList.remove('scanned');
+        badge?.classList.add('hidden');
+        wrap?.classList.replace('border-emerald-400', 'border-neutral-700');
+        resBox?.classList.replace('border-emerald-400', 'border-neutral-800');
+      }, 650);
     }
 
     onValue(productsRef, snap => {
@@ -167,15 +291,31 @@
       $('today-bills').textContent = `${todayBills.length} bill${todayBills.length === 1 ? '' : 's'} today`;
     });
 
+    async function deleteScannedItem() {
+      if (currentScanKey) {
+        try {
+          await remove(ref(db, `shops/${SHOP_ID}/liveScans/${currentScanKey}`));
+        } catch {}
+        currentScanKey = null;
+      }
+      lastCode = '';
+      $('scan-result').innerHTML = `
+        <div class="flex items-center justify-between text-xs text-neutral-400">
+          <span>Scanned item deleted.</span>
+          <span class="font-mono">READY</span>
+        </div>`;
+    }
+
     async function submitBarcode(rawCode) {
       const code = String(rawCode ?? $('barcode-input').value).trim();
       if (!code) return;
       $('barcode-input').value = '';
-      beepSuccess();
+      triggerScanFeedback();
 
       const match = products.find(p => String(p.barcode || '').trim().toLowerCase() === code.toLowerCase());
+      let newKey = null;
       try {
-        await push(scansRef, {
+        const pushed = await push(scansRef, {
           barcode: code,
           productId: match?.id || null,
           productName: match?.name || 'Unknown Item',
@@ -183,19 +323,36 @@
           source: 'mobile-pwa',
           ts: Date.now()
         });
+        newKey = pushed.key || null;
       } catch {}
+      currentScanKey = newKey;
+
+      const delBtn = `
+        <button type="button" onclick="deleteScannedItem()" title="Delete scanned item" class="w-9 h-9 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-400 flex items-center justify-center shrink-0 cursor-pointer">
+          <i class="fa-solid fa-trash text-xs"></i>
+        </button>`;
 
       if (match) {
         $('scan-result').innerHTML = `
-          <div class="flex items-center justify-between gap-2">
-            <div>
-              <p class="font-bold text-white">${esc(match.name)}</p>
+          <div class="flex items-center justify-between gap-2.5">
+            <div class="min-w-0">
+              <p class="font-bold text-white truncate">${esc(match.name)}</p>
               <p class="text-xs text-neutral-400">Code: ${esc(code)} · Stock: ${esc(match.stock ?? 0)}</p>
             </div>
-            <span class="text-white font-extrabold text-base">${fmt(match.price)}</span>
+            <div class="flex items-center gap-2.5 shrink-0">
+              <span class="text-emerald-400 font-extrabold text-base">${fmt(match.price)}</span>
+              ${delBtn}
+            </div>
           </div>`;
       } else {
-        $('scan-result').innerHTML = `<p class="text-neutral-200 font-medium">Scanned: <span class="font-mono text-white">${esc(code)}</span> — not in stock list.</p>`;
+        $('scan-result').innerHTML = `
+          <div class="flex items-center justify-between gap-2.5">
+            <div class="min-w-0">
+              <p class="text-[11px] uppercase tracking-wider text-emerald-400 font-bold">Scanned · Not in stock</p>
+              <p class="font-mono font-bold text-white mt-0.5 truncate">${esc(code)}</p>
+            </div>
+            ${delBtn}
+          </div>`;
       }
     }
 
@@ -236,6 +393,7 @@
     }
 
     async function toggleCamera() {
+      unlockAudio();
       if (scanning) {
         await stopCamera();
         return;
@@ -245,7 +403,6 @@
       const video = $('native-video');
       wrap.classList.remove('hidden');
 
-      // 1) Fast hardware BarcodeDetector (zero blink on Android Chrome/PWA)
       if ('BarcodeDetector' in window) {
         try {
           const detector = new window.BarcodeDetector({
@@ -275,7 +432,6 @@
         }
       }
 
-      // 2) Fallback: html5-qrcode WITHOUT qrbox (prevents frame blinking)
       if (!window.Html5Qrcode) {
         wrap.classList.add('hidden');
         $('scan-result').innerHTML = `<p class="text-white">Scanner library failed to load.</p>`;
@@ -300,6 +456,31 @@
 
     window.toggleCamera = toggleCamera;
     window.submitBarcode = submitBarcode;
+    window.deleteScannedItem = deleteScannedItem;
+  </script>
+
+  <script>
+    if ('serviceWorker' in navigator && location.protocol === 'https:') {
+      const swCode = `
+        const CACHE_NAME = 'nowtab-scan-bw-v3';
+        self.addEventListener('install', e => { self.skipWaiting(); });
+        self.addEventListener('activate', e => { e.waitUntil(self.clients.claim()); });
+        self.addEventListener('fetch', e => {
+          if (e.request.method !== 'GET') return;
+          e.respondWith(
+            caches.open(CACHE_NAME).then(cache =>
+              fetch(e.request).then(res => {
+                cache.put(e.request, res.clone()).catch(() => {});
+                return res;
+              }).catch(() => cache.match(e.request))
+            )
+          );
+        });
+      `;
+      const blob = new Blob([swCode], { type: 'application/javascript' });
+      const swUrl = URL.createObjectURL(blob);
+      navigator.serviceWorker.register(swUrl).catch(() => {});
+    }
   </script>
 </body>
 </html>
