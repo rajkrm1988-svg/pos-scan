@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1120">
+  <title>Nowtab Scan</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/html5-qrcode"></script>
+  <script>
+    // Inline Web App Manifest (merged into single HTML)
+    (function () {
+      const manifest = {
+        name: "Nowtab Scan",
+        short_name: "Nowtab Scan",
+        start_url: location.href,
+        display: "standalone",
+        orientation: "portrait-primary",
+        background_color: "#0b1120",
+        theme_color: "#0b1120",
+        icons: [
+          {
+            src: "https://cdn-icons-png.flaticon.com/512/891/891462.png",
+            sizes: "192x192",
+            type: "image/png"
+          },
+          {
+            src: "https://cdn-icons-png.flaticon.com/512/891/891462.png",
+            sizes: "512x512",
+            type: "image/png"
+          }
+        ]
+      };
+      const link = document.createElement("link");
+      link.rel = "manifest";
+      link.href = "data:application/manifest+json;charset=utf-8," + encodeURIComponent(JSON.stringify(manifest));
+      document.head.appendChild(link);
+    })();
+  </script>
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background: #0b1120;
+      color: #f8fafc;
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+      -webkit-tap-highlight-color: transparent;
+    }
+    .font-brand { font-family: 'Plus Jakarta Sans', sans-serif; }
+  </style>
+</head>
+<body class="min-h-[100dvh] bg-[radial-gradient(circle_at_top,#10b9811c,transparent_45%),#0b1120] p-4 flex flex-col justify-center">
+
+  <div class="w-full max-w-md mx-auto space-y-4">
+
+    <!-- Header -->
+    <div class="flex items-center justify-between px-1">
+      <div class="flex items-center gap-2.5">
+        <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-400 to-cyan-500 flex items-center justify-center shadow-lg shadow-emerald-500/20">
+          <span class="text-slate-950 font-brand font-extrabold text-xl">N</span>
+        </div>
+        <div>
+          <h1 class="font-brand font-extrabold text-lg text-white leading-none">Nowtab Scan</h1>
+          <p class="text-[11px] text-slate-400 mt-0.5">Mobile Barcode &amp; Sales</p>
+        </div>
+      </div>
+      <span id="rtdb-status" class="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">LIVE</span>
+    </div>
+
+    <!-- CARD 1: TODAY'S SALE -->
+    <div class="bg-slate-900/90 border border-slate-800 rounded-3xl p-5 shadow-xl">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Today's Sale</span>
+        <div class="w-10 h-10 rounded-2xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
+          <i class="fa-solid fa-indian-rupee-sign"></i>
+        </div>
+      </div>
+      <div id="today-sale" class="text-3xl font-extrabold font-brand text-emerald-400 mt-2">₹0.00</div>
+      <p id="today-bills" class="text-xs text-slate-400 mt-1">0 bills today</p>
+    </div>
+
+    <!-- CARD 2: SCAN BARCODE -->
+    <div class="bg-slate-900/90 border border-slate-800 rounded-3xl p-5 shadow-xl space-y-4">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-10 h-10 rounded-2xl bg-cyan-500/15 text-cyan-400 flex items-center justify-center">
+            <i class="fa-solid fa-barcode text-lg"></i>
+          </div>
+          <div>
+            <h2 class="font-brand font-bold text-base text-white">Scan Barcode</h2>
+            <p class="text-xs text-slate-400">Camera scan or enter code</p>
+          </div>
+        </div>
+        <button type="button" id="cam-btn" onclick="toggleCamera()" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs px-3.5 py-2.5 rounded-xl flex items-center gap-1.5 cursor-pointer">
+          <i class="fa-solid fa-camera"></i><span id="cam-label">Scan</span>
+        </button>
+      </div>
+
+      <!-- Camera Scanner Box -->
+      <div id="reader" class="hidden rounded-2xl overflow-hidden border border-slate-700 bg-black"></div>
+
+      <!-- Manual Barcode Input -->
+      <div class="flex gap-2">
+        <input type="text" id="barcode-input" autocomplete="off" placeholder="Enter or scan barcode..." class="flex-1 min-w-0 bg-slate-950 border border-slate-700 focus:border-cyan-400 outline-none rounded-xl px-3.5 py-3 text-sm text-white placeholder-slate-500">
+        <button type="button" onclick="submitBarcode()" class="bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold px-4 py-3 rounded-xl text-sm cursor-pointer">
+          Go
+        </button>
+      </div>
+
+      <!-- Last Scanned Result -->
+      <div id="scan-result" class="bg-slate-950/80 border border-slate-800 rounded-2xl p-3.5 text-sm text-slate-300">
+        Ready to scan barcode.
+      </div>
+    </div>
+
+  </div>
+
+  <!-- App Logic (Firebase RTDB + Today's Sale + Camera Barcode Scanner) -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getDatabase, ref, push, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    const FIREBASE_CONFIG = {
+      apiKey: "AIzaSyD_95Ubw-bAUg84Qzd1rpqrBpDCjCPy9jk",
+      authDomain: "pos-billing-868b7.firebaseapp.com",
+      databaseURL: "https://pos-billing-868b7-default-rtdb.firebaseio.com",
+      projectId: "pos-billing-868b7",
+      storageBucket: "pos-billing-868b7.firebasestorage.app",
+      messagingSenderId: "358055576390",
+      appId: "1:358055576390:web:0e2cc634e3b1c12fdddb47",
+      measurementId: "G-H9KW49RLEE"
+    };
+    const SHOP_ID = "nowtab_main";
+
+    const app = initializeApp(FIREBASE_CONFIG);
+    const db = getDatabase(app);
+    const productsRef = ref(db, `shops/${SHOP_ID}/products`);
+    const billsRef = ref(db, `shops/${SHOP_ID}/bills`);
+    const scansRef = ref(db, `shops/${SHOP_ID}/liveScans`);
+
+    const $ = id => document.getElementById(id);
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const fmt = p => '₹' + ((Number(p) || 0) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    let products = [];
+
+    onValue(productsRef, snap => {
+      $('rtdb-status').textContent = 'LIVE';
+      const val = snap.val() || {};
+      products = Object.entries(val).map(([id, item]) => ({ id, ...item }));
+    }, () => {
+      $('rtdb-status').textContent = 'OFFLINE';
+    });
+
+    onValue(billsRef, snap => {
+      const val = snap.val() || {};
+      const allBills = Object.values(val);
+      const todayStr = new Date().toDateString();
+      const todayBills = allBills.filter(b => new Date(b.ts || 0).toDateString() === todayStr);
+      const totalSale = todayBills.reduce((sum, b) => sum + (Number(b.total) || 0), 0);
+      $('today-sale').textContent = fmt(totalSale);
+      $('today-bills').textContent = `${todayBills.length} bill${todayBills.length === 1 ? '' : 's'} today`;
+    });
+
+    async function submitBarcode(rawCode) {
+      const code = String(rawCode ?? $('barcode-input').value).trim();
+      if (!code) return;
+      $('barcode-input').value = '';
+
+      const match = products.find(p => String(p.barcode || '').trim().toLowerCase() === code.toLowerCase());
+      try {
+        await push(scansRef, {
+          barcode: code,
+          productId: match?.id || null,
+          productName: match?.name || 'Unknown Item',
+          price: match?.price || 0,
+          source: 'mobile-pwa',
+          ts: Date.now()
+        });
+      } catch {}
+
+      if (match) {
+        $('scan-result').innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <p class="font-bold text-white">${esc(match.name)}</p>
+              <p class="text-xs text-slate-400">Code: ${esc(code)} · Stock: ${esc(match.stock ?? 0)}</p>
+            </div>
+            <span class="text-emerald-400 font-extrabold text-base">${fmt(match.price)}</span>
+          </div>`;
+      } else {
+        $('scan-result').innerHTML = `<p class="text-amber-300 font-medium">Scanned: <span class="font-mono">${esc(code)}</span> — not in stock list.</p>`;
+      }
+    }
+
+    $('barcode-input').addEventListener('keydown', e => {
+      if (e.key === 'Enter') submitBarcode();
+    });
+
+    let scanner = null;
+    let scanning = false;
+    let lastCode = '';
+    let lastTime = 0;
+
+    async function toggleCamera() {
+      const reader = $('reader');
+      if (scanning) {
+        try { await scanner.stop(); await scanner.clear(); } catch {}
+        scanning = false;
+        reader.classList.add('hidden');
+        $('cam-label').textContent = 'Scan';
+        return;
+      }
+      if (!window.Html5Qrcode) {
+        $('scan-result').innerHTML = `<p class="text-rose-400">Scanner library failed to load.</p>`;
+        return;
+      }
+      reader.classList.remove('hidden');
+      scanner = scanner || new window.Html5Qrcode('reader');
+      try {
+        await scanner.start(
+          { facingMode: 'environment' },
+          { fps: 10, qrbox: { width: 240, height: 130 } },
+          decoded => {
+            const now = Date.now();
+            if (decoded === lastCode && now - lastTime < 1400) return;
+            lastCode = decoded;
+            lastTime = now;
+            submitBarcode(decoded);
+          },
+          () => {}
+        );
+        scanning = true;
+        $('cam-label').textContent = 'Stop';
+      } catch {
+        reader.classList.add('hidden');
+        $('scan-result').innerHTML = `<p class="text-rose-400">Camera permission denied or HTTPS needed.</p>`;
+      }
+    }
+
+    window.toggleCamera = toggleCamera;
+    window.submitBarcode = submitBarcode;
+  </script>
+
+  <!-- Inline Service Worker Registration -->
+  <script>
+    if ('serviceWorker' in navigator && location.protocol === 'https:') {
+      const swCode = `
+        const CACHE_NAME = 'nowtab-scan-v1';
+        self.addEventListener('install', e => { self.skipWaiting(); });
+        self.addEventListener('activate', e => { e.waitUntil(self.clients.claim()); });
+        self.addEventListener('fetch', e => {
+          if (e.request.method !== 'GET') return;
+          e.respondWith(
+            caches.open(CACHE_NAME).then(cache =>
+              fetch(e.request).then(res => {
+                cache.put(e.request, res.clone()).catch(() => {});
+                return res;
+              }).catch(() => cache.match(e.request))
+            )
+          );
+        });
+      `;
+      const blob = new Blob([swCode], { type: 'application/javascript' });
+      const swUrl = URL.createObjectURL(blob);
+      navigator.serviceWorker.register(swUrl).catch(() => {});
+    }
+  </script>
+</body>
+</html>
